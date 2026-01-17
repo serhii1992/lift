@@ -1,0 +1,23 @@
+body {
+    margin: 0;
+    padding: 0;
+    color: rgba(255, 255, 255, 0.87);
+    background-color: #000000;
+}
+
+#pixi-container {
+    background: #000;
+    display: grid;
+    grid-template-columns: 100%;
+    grid-template-rows: 100%;
+    height: 100%;
+    width: 100%;
+    position: fixed;
+}
+
+#pixi-container canvas {
+    display: block;
+    margin: auto;
+    max-height: 100%;
+    max-width: 100%;
+}
