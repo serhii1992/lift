@@ -5,15 +5,18 @@ type LiftPropsType = {
   w: number;
   h: number;
   frameW: number;
+  buildingH: number;
   color?: number;
 };
 
 export class Lift extends Container {
+  public liftPosition: number = 0;
+
   constructor(props: LiftPropsType) {
     super();
     initController(this);
 
-    const { w, h, frameW, color = 0x00bfff } = props;
+    const { w, h, frameW, buildingH, color = 0x00bfff } = props;
 
     const cage = new Graphics();
     cage.moveTo(0, 0);
@@ -25,8 +28,18 @@ export class Lift extends Container {
     cage.lineTo(w, 0);
     cage.stroke({ width: frameW, color, join: "miter", cap: "square" });
 
+    // Трос ліфта - вертикальна лінія по центру
+    const rope = new Graphics();
+    rope.moveTo(w / 2, 0);
+    rope.lineTo(w / 2, -buildingH);
+    rope.stroke({ width: 2, color: 0x333333 });
+
     this.pivot.set(0, h - frameW / 2);
 
-    this.addChild(cage);
+    this.addChild(rope, cage);
+  }
+
+  update() {
+    this.y = this.liftPosition;
   }
 }

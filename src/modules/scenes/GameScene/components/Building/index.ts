@@ -1,7 +1,10 @@
 import { Container, Graphics } from "pixi.js";
+import { Tween, Easing } from "@tweenjs/tween.js";
+import { tweenGroup } from "../../../../tween";
 import { initController } from "./controller";
 import { Floor } from "../Floor";
 import { Lift } from "../Lift";
+import { Person } from "../Person";
 
 type FloorConfigType = {
   w: number;
@@ -20,14 +23,14 @@ type BuildingPropsType = {
 };
 
 const DEFAULT_FLOOR_CONFIG: FloorConfigType = {
-  w: 800,
-  h: 100,
+  w: 500,
+  h: 80,
   count: 4,
 };
 
 const DEFAULT_LIFT_CONFIG: LiftConfigType = {
   capacity: 2,
-  placeForPerson: 70,
+  placeForPerson: 30,
 };
 
 export class Building extends Container {
@@ -37,9 +40,11 @@ export class Building extends Container {
   private lift!: Lift;
 
   private floors!: Floor[];
+  private floorQueues: Map<number, Person[]> = new Map();
 
   private buildingWallW = 10;
   private buildingH = 0;
+  private currentFloor = 1;
 
   constructor(props: BuildingPropsType) {
     super();
@@ -55,7 +60,7 @@ export class Building extends Container {
 
     const gap = 4;
     const liftFrameW = 5;
-    const liftH = 70;
+    const liftH = 50;
     const basementH = 50;
     const totalH = this.buildingH + basementH;
 
@@ -74,31 +79,145 @@ export class Building extends Container {
 
     for (let i = 0; i < this.floorConfig.count; i++) {
       const isLast = i === this.floorConfig.count - 1;
+      const floorLevel = i + 1;
       const floor = new Floor({
         w: this.floorConfig.w - gap,
         h: this.floorConfig.h,
-        level: i + 1,
+        level: floorLevel,
         isLast,
       });
       floor.x = this.buildingWallW + liftW + gap;
       floor.y = this.buildingWallW + (this.floorConfig.count - i) * this.floorConfig.h;
       this.floors.push(floor);
+      this.floorQueues.set(floorLevel, []);
     }
-
-    // const liftStartPos = bH;
 
     this.lift = new Lift({
       w: liftW - liftFrameW,
       h: liftH,
       frameW: liftFrameW,
+      buildingH: this.buildingH,
     });
     this.lift.x = this.buildingWallW + liftFrameW / 2;
     this.setFloor(1);
 
-    this.addChild(buildingBorder, building, basement, ...this.floors, this.lift);
+    const liftMask = new Graphics()
+      .rect(this.buildingWallW, this.buildingWallW, liftW, this.buildingH + liftFrameW)
+      .fill(0xffffdd);
+
+    this.addChild(buildingBorder, building, basement, ...this.floors, liftMask, this.lift);
+    this.lift.mask = liftMask;
+
+    // setTimeout(() => {
+    //   console.log("setTimeout");
+    //   this.animateToFloor(10);
+    // }, 1000);
+
+    setTimeout(() => {
+      const person = this.addPersonToFloor(2, 4);
+      this.movePersonToQueue(person);
+    }, 1000);
   }
 
-  setFloor(level: number) {
-    this.lift.y = this.floors[level - 1].y;
+  setFloor(floor: number) {
+    const targetY = this.floors[floor - 1].y;
+    this.lift.liftPosition = targetY;
+    this.lift.update();
+  }
+
+  animateToFloor(floor: number): Promise<void> {
+    const targetY = this.floors[floor - 1].y;
+    const floorsToTravel = Math.abs(floor - this.currentFloor);
+    const duration = floorsToTravel * 1000;
+
+    return new Promise((resolve) => {
+      new Tween(this.lift, tweenGroup)
+        .to({ liftPosition: targetY }, duration)
+        .easing(Easing.Quadratic.InOut)
+        .onUpdate(() => {
+          this.lift.update();
+        })
+        .onComplete(() => {
+          this.currentFloor = floor;
+          resolve();
+        })
+        .start();
+    });
+  }
+
+  addPersonToFloor(currentFloor: number, targetFloor: number) {
+    const floor = this.floors[currentFloor - 1];
+    const person = new Person({ currentFloor, targetFloor, width: this.liftConfig.placeForPerson });
+
+    person.x = floor.width + floor.x - person.width;
+    person.y = floor.y;
+
+    this.addChild(person);
+
+    return person;
+  }
+
+  private movePerson(person: Person, targetX: number): Promise<void> {
+    const distance = Math.abs(targetX - person.x);
+    const speed = 300;
+    const duration = (distance / speed) * 1000;
+
+    return new Promise((resolve) => {
+      new Tween(person, tweenGroup)
+        .to({ x: targetX }, duration)
+        .easing(Easing.Linear.None)
+        .onComplete(() => {
+          resolve();
+        })
+        .start();
+    });
+  }
+
+  movePersonToQueue(person: Person) {
+    const queue = this.floorQueues.get(person.currentFloor);
+    if (!queue) return Promise.resolve();
+
+    const floor = this.floors[person.currentFloor - 1];
+    const queuePosition = queue.length;
+    const targetX = floor.x + queuePosition * this.liftConfig.placeForPerson;
+
+    queue.push(person);
+
+    return this.movePerson(person, targetX);
+  }
+
+  async loadPersonToLift(person: Person) {
+    const queue = this.floorQueues.get(person.currentFloor);
+    if (queue) {
+      const index = queue.indexOf(person);
+      if (index > -1) {
+        queue.splice(index, 1);
+      }
+    }
+
+    const positionInLift = this.lift.children.length - 2;
+    const targetX = positionInLift * this.liftConfig.placeForPerson;
+
+    await this.movePerson(person, this.lift.x + targetX);
+
+    this.removeChild(person);
+    this.lift.addChild(person);
+    person.x = targetX;
+    person.y = 0;
+  }
+
+  async unloadPersonFromLift(person: Person) {
+    const floor = this.floors[person.targetFloor - 1];
+
+    this.lift.removeChild(person);
+    this.addChild(person);
+    person.x = this.lift.x;
+    person.y = floor.y;
+
+    const targetX = floor.x + floor.width - person.width;
+
+    await this.movePerson(person, targetX);
+
+    person.destroy();
   }
 }
