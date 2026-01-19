@@ -2,9 +2,11 @@ import { Container, Graphics } from "pixi.js";
 import { Tween, Easing } from "@tweenjs/tween.js";
 import { tweenGroup } from "../../../../tween";
 import { initController } from "./controller";
+import { GameManager } from "../../../../manager";
 import { Floor } from "../Floor";
 import { Lift } from "../Lift";
 import { Person } from "../Person";
+import { LiftEvents } from "../../../../manager/GameEmitter/modules/LiftEvents";
 
 type FloorConfigType = {
   w: number;
@@ -20,6 +22,7 @@ type LiftConfigType = {
 type BuildingPropsType = {
   floorConfig?: Partial<FloorConfigType>;
   liftConfig?: Partial<LiftConfigType>;
+  manager: GameManager;
 };
 
 const DEFAULT_FLOOR_CONFIG: FloorConfigType = {
@@ -36,6 +39,7 @@ const DEFAULT_LIFT_CONFIG: LiftConfigType = {
 export class Building extends Container {
   private floorConfig: FloorConfigType;
   private liftConfig: LiftConfigType;
+  private manager: GameManager;
 
   private lift!: Lift;
 
@@ -46,10 +50,14 @@ export class Building extends Container {
   private buildingH = 0;
   private currentFloor = 1;
 
+  private liftEvents!: LiftEvents;
+
   constructor(props: BuildingPropsType) {
     super();
 
-    initController(this);
+    this.manager = props.manager;
+    initController(this, this.manager);
+    this.liftEvents = this.manager.emitter.events.liftEvents;
 
     this.floorConfig = { ...DEFAULT_FLOOR_CONFIG, ...props.floorConfig };
     this.liftConfig = { ...DEFAULT_LIFT_CONFIG, ...props.liftConfig };
@@ -108,11 +116,6 @@ export class Building extends Container {
     this.addChild(buildingBorder, building, basement, ...this.floors, liftMask, this.lift);
     this.lift.mask = liftMask;
 
-    // setTimeout(() => {
-    //   console.log("setTimeout");
-    //   this.animateToFloor(10);
-    // }, 1000);
-
     setTimeout(() => {
       const person = this.addPersonToFloor(2, 4);
       this.movePersonToQueue(person);
@@ -125,7 +128,7 @@ export class Building extends Container {
     this.lift.update();
   }
 
-  animateToFloor(floor: number): Promise<void> {
+  animateLiftToFloor(floor: number): Promise<void> {
     const targetY = this.floors[floor - 1].y;
     const floorsToTravel = Math.abs(floor - this.currentFloor);
     const duration = floorsToTravel * 1000;
@@ -173,9 +176,9 @@ export class Building extends Container {
     });
   }
 
-  movePersonToQueue(person: Person) {
+  async movePersonToQueue(person: Person) {
     const queue = this.floorQueues.get(person.currentFloor);
-    if (!queue) return Promise.resolve();
+    if (!queue) return;
 
     const floor = this.floors[person.currentFloor - 1];
     const queuePosition = queue.length;
@@ -183,7 +186,9 @@ export class Building extends Container {
 
     queue.push(person);
 
-    return this.movePerson(person, targetX);
+    await this.movePerson(person, targetX);
+
+    this.liftEvents.callLift(person.currentFloor);
   }
 
   async loadPersonToLift(person: Person) {
@@ -200,10 +205,11 @@ export class Building extends Container {
 
     await this.movePerson(person, this.lift.x + targetX);
 
+    const liftFrameW = 5;
     this.removeChild(person);
     this.lift.addChild(person);
-    person.x = targetX;
-    person.y = 0;
+    person.x = targetX + liftFrameW / 2;
+    person.y = this.lift.pivot.y;
   }
 
   async unloadPersonFromLift(person: Person) {
@@ -219,5 +225,17 @@ export class Building extends Container {
     await this.movePerson(person, targetX);
 
     person.destroy();
+  }
+
+  getCurrentFloor() {
+    return this.currentFloor;
+  }
+
+  getQueueAtFloor(floor: number) {
+    return this.floorQueues.get(floor) || [];
+  }
+
+  getPersonsInLift(): Person[] {
+    return this.lift.children.filter((child) => child instanceof Person) as Person[];
   }
 }
