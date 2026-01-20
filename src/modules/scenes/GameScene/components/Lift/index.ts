@@ -26,9 +26,8 @@ export class Lift extends Container {
     cage.lineTo(w, h * 0.2);
     cage.moveTo(0, 0);
     cage.lineTo(w, 0);
-    cage.stroke({ width: frameW, color, join: "miter", cap: "square" });
+    cage.stroke({ width: frameW, color, cap: "square" });
 
-    // Трос ліфта - вертикальна лінія по центру
     const rope = new Graphics();
     rope.moveTo(w / 2, 0);
     rope.lineTo(w / 2, -buildingH);

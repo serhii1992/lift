@@ -7,6 +7,9 @@ export class GameManager {
   public state: GameState = {
     currentScene: SceneKeys.LOADING,
     isLoading: false,
+
+    floorCount: 10,
+    liftCapacity: 3,
   };
 
   public emitter: GameEmitter;
@@ -18,4 +21,6 @@ export class GameManager {
   getMain() {
     return this.main;
   }
+
+  //api call can be there
 }

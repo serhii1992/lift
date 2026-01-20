@@ -26,8 +26,6 @@ export class Floor extends Container {
     label.x = w / 2 - label.width / 2;
     label.y = -h / 2;
 
-    const c = new Graphics().rect(0, 0, 10, 10).fill(0xff0000);
-
-    this.addChild(label, c);
+    this.addChild(label);
   }
 }

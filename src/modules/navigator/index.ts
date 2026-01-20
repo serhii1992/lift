@@ -5,10 +5,7 @@ import { BaseScene } from "../scenes/BaseScene";
 import { GameManager } from "../manager";
 import { PixiApp } from "../pixiApp";
 
-type SceneConstructor = new (
-  pixiApp: PixiApp,
-  manager: GameManager,
-) => BaseScene;
+type SceneConstructor = new (pixiApp: PixiApp, manager: GameManager) => BaseScene;
 
 export class SceneNavigator extends Container {
   private scenes: Map<SceneKeys, SceneConstructor> = new Map();

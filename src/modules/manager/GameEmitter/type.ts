@@ -1,4 +1,1 @@
-export {
-  GeneralEventsList,
-  type GeneralEventData,
-} from "./modules/GeneralEvents";
+export { GeneralEventsList, type GeneralEventData } from "./modules/GeneralEvents";

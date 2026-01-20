@@ -52,13 +52,7 @@ export class LoadingScene extends BaseScene {
     const clampedProgress = Math.min(Math.max(progress, 0), 1);
 
     this.progressBar.clear();
-    this.progressBar.roundRect(
-      0,
-      0,
-      this.barWidth * clampedProgress,
-      this.barHeight,
-      8,
-    );
+    this.progressBar.roundRect(0, 0, this.barWidth * clampedProgress, this.barHeight, 8);
     this.progressBar.fill(0x00ff88);
 
     this.loadingText.text = `Loading... ${Math.round(clampedProgress * 100)}%`;

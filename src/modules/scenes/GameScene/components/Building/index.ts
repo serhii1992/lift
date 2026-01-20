@@ -7,15 +7,17 @@ import { Floor } from "../Floor";
 import { Lift } from "../Lift";
 import { Person } from "../Person";
 import { LiftEvents } from "../../../../manager/GameEmitter/modules/LiftEvents";
+import { getRandomNumber } from "../../../../../utils";
+import { SPAWN_INTERVAL_MIN, SPAWN_INTERVAL_MAX } from "../../../../../config";
 
 type FloorConfigType = {
   w: number;
   h: number;
-  count: number; // min 4, max 10
+  count: number;
 };
 
 type LiftConfigType = {
-  capacity: number; // min 2, max 4
+  capacity: number;
   placeForPerson: number;
 };
 
@@ -28,11 +30,11 @@ type BuildingPropsType = {
 const DEFAULT_FLOOR_CONFIG: FloorConfigType = {
   w: 500,
   h: 80,
-  count: 4,
+  count: 2,
 };
 
 const DEFAULT_LIFT_CONFIG: LiftConfigType = {
-  capacity: 2,
+  capacity: 4,
   placeForPerson: 30,
 };
 
@@ -42,15 +44,18 @@ export class Building extends Container {
   private manager: GameManager;
 
   private lift!: Lift;
+  private liftFrameW = 5;
 
   private floors!: Floor[];
   private floorQueues: Map<number, Person[]> = new Map();
+  private floorQueueCapacity = 0;
 
   private buildingWallW = 10;
   private buildingH = 0;
   private currentFloor = 1;
 
   private liftEvents!: LiftEvents;
+  private spawnTimeouts: ReturnType<typeof setTimeout>[] = [];
 
   constructor(props: BuildingPropsType) {
     super();
@@ -62,13 +67,15 @@ export class Building extends Container {
     this.floorConfig = { ...DEFAULT_FLOOR_CONFIG, ...props.floorConfig };
     this.liftConfig = { ...DEFAULT_LIFT_CONFIG, ...props.liftConfig };
 
-    const liftW = this.liftConfig.capacity * this.liftConfig.placeForPerson;
+    this.floorQueueCapacity = Math.floor(this.floorConfig.w / this.liftConfig.placeForPerson); // max person per floor
+
+    const liftH = 50;
+
+    const liftW = this.liftConfig.capacity * this.liftConfig.placeForPerson + this.liftFrameW * 2;
     const bW = this.floorConfig.w + liftW;
     this.buildingH = this.floorConfig.h * this.floorConfig.count;
 
     const gap = 4;
-    const liftFrameW = 5;
-    const liftH = 50;
     const basementH = 50;
     const totalH = this.buildingH + basementH;
 
@@ -101,31 +108,69 @@ export class Building extends Container {
     }
 
     this.lift = new Lift({
-      w: liftW - liftFrameW,
+      w: liftW - this.liftFrameW,
       h: liftH,
-      frameW: liftFrameW,
+      frameW: this.liftFrameW,
       buildingH: this.buildingH,
     });
-    this.lift.x = this.buildingWallW + liftFrameW / 2;
-    this.setFloor(1);
+    this.lift.x = this.buildingWallW + this.liftFrameW / 2;
+    this.setLiftPosition(1);
 
     const liftMask = new Graphics()
-      .rect(this.buildingWallW, this.buildingWallW, liftW, this.buildingH + liftFrameW)
+      .rect(this.buildingWallW, this.buildingWallW, liftW, this.buildingH + this.liftFrameW)
       .fill(0xffffdd);
 
     this.addChild(buildingBorder, building, basement, ...this.floors, liftMask, this.lift);
     this.lift.mask = liftMask;
 
-    setTimeout(() => {
-      const person = this.addPersonToFloor(2, 4);
-      this.movePersonToQueue(person);
-    }, 1000);
+    this.startSpawning();
   }
 
-  setFloor(floor: number) {
+  private startSpawning() {
+    for (let floor = 1; floor <= this.floorConfig.count; floor++) {
+      this.spawnPersonAtFloor(floor);
+      this.scheduleNextSpawnAtFloor(floor);
+    }
+  }
+
+  private scheduleNextSpawnAtFloor(floor: number) {
+    const delay = getRandomNumber(SPAWN_INTERVAL_MAX, SPAWN_INTERVAL_MIN);
+    const timeoutId = setTimeout(() => {
+      this.trySpawnAtFloor(floor);
+      this.scheduleNextSpawnAtFloor(floor);
+    }, delay);
+    this.spawnTimeouts.push(timeoutId);
+  }
+
+  private trySpawnAtFloor(floor: number) {
+    const queue = this.floorQueues.get(floor) || [];
+    const currentCount = queue.length;
+
+    const spawnLimit = this.floorQueueCapacity * 0.8;
+    if (currentCount >= spawnLimit) {
+      return;
+    }
+
+    this.spawnPersonAtFloor(floor);
+  }
+
+  private spawnPersonAtFloor(currentFloor: number) {
+    const floorCount = this.floorConfig.count;
+
+    let targetFloor: number;
+    do {
+      targetFloor = getRandomNumber(floorCount + 1, 1);
+    } while (targetFloor === currentFloor);
+
+    const person = this.addPersonToFloor(currentFloor, targetFloor);
+    this.movePersonToQueue(person);
+  }
+
+  setLiftPosition(floor: number) {
     const targetY = this.floors[floor - 1].y;
     this.lift.liftPosition = targetY;
     this.lift.update();
+    this.currentFloor = floor;
   }
 
   animateLiftToFloor(floor: number): Promise<void> {
@@ -148,12 +193,16 @@ export class Building extends Container {
     });
   }
 
-  addPersonToFloor(currentFloor: number, targetFloor: number) {
-    const floor = this.floors[currentFloor - 1];
-    const person = new Person({ currentFloor, targetFloor, width: this.liftConfig.placeForPerson });
+  addPersonToFloor(floor: number, targetFloor: number) {
+    const currentFloor = this.floors[floor - 1];
+    const person = new Person({
+      currentFloor: floor,
+      targetFloor,
+      width: this.liftConfig.placeForPerson,
+    });
 
-    person.x = floor.width + floor.x - person.width;
-    person.y = floor.y;
+    person.x = currentFloor.width + currentFloor.x - person.width;
+    person.y = currentFloor.y;
 
     this.addChild(person);
 
@@ -191,8 +240,10 @@ export class Building extends Container {
     this.liftEvents.callLift(person.currentFloor);
   }
 
-  async loadPersonToLift(person: Person) {
-    const queue = this.floorQueues.get(person.currentFloor);
+  async loadPersonToLift(person: Person, positionInLift: number) {
+    const floorNum = person.currentFloor;
+    const queue = this.floorQueues.get(floorNum);
+
     if (queue) {
       const index = queue.indexOf(person);
       if (index > -1) {
@@ -200,24 +251,36 @@ export class Building extends Container {
       }
     }
 
-    const positionInLift = this.lift.children.length - 2;
     const targetX = positionInLift * this.liftConfig.placeForPerson;
 
     await this.movePerson(person, this.lift.x + targetX);
 
-    const liftFrameW = 5;
     this.removeChild(person);
     this.lift.addChild(person);
-    person.x = targetX + liftFrameW / 2;
+    person.x = targetX + this.liftFrameW / 2;
     person.y = this.lift.pivot.y;
+  }
+
+  updateQueuePositions(floorNum: number) {
+    const queue = this.floorQueues.get(floorNum);
+    if (!queue) return;
+
+    const floor = this.floors[floorNum - 1];
+    queue.forEach((person, index) => {
+      const targetX = floor.x + index * this.liftConfig.placeForPerson;
+      this.movePerson(person, targetX);
+    });
   }
 
   async unloadPersonFromLift(person: Person) {
     const floor = this.floors[person.targetFloor - 1];
 
+    const positionInBuilding = this.lift.x + person.x;
+
     this.lift.removeChild(person);
     this.addChild(person);
-    person.x = this.lift.x;
+
+    person.x = positionInBuilding;
     person.y = floor.y;
 
     const targetX = floor.x + floor.width - person.width;
@@ -227,7 +290,20 @@ export class Building extends Container {
     person.destroy();
   }
 
-  getCurrentFloor() {
+  async updateLiftPositions() {
+    const persons = this.getPersonsInLift();
+    const movePromises = persons.map((person, index) => {
+      const targetX = index * this.liftConfig.placeForPerson + this.liftFrameW / 2;
+
+      if (person.x === targetX) return Promise.resolve();
+
+      return this.movePerson(person, targetX);
+    });
+
+    await Promise.all(movePromises);
+  }
+
+  getCurrentLiftFloor() {
     return this.currentFloor;
   }
 
@@ -237,5 +313,17 @@ export class Building extends Container {
 
   getPersonsInLift(): Person[] {
     return this.lift.children.filter((child) => child instanceof Person) as Person[];
+  }
+
+  getLiftCapacity(): number {
+    return this.liftConfig.capacity;
+  }
+
+  destroy() {
+    this.spawnTimeouts.forEach((timeoutId) => clearTimeout(timeoutId));
+    this.spawnTimeouts = [];
+    this.floorQueues.clear();
+    tweenGroup.removeAll();
+    super.destroy({ children: true });
   }
 }
